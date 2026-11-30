@@ -24,7 +24,7 @@ const I18N = {
     addFolderTitle: 'Selecionar pasta',
     dialogTitle: 'Selecionar pasta de áudios',
     removeFolderTitle: 'Remover pasta',
-    searchPlaceholder: 'Buscar em subpastas...',
+    searchPlaceholder: 'Buscar áudios ou pastas...',
     clearSearchTitle: 'Limpar',
     scopeSubfolders: 'Subpastas',
     scopeAll: 'Todas',
@@ -35,10 +35,10 @@ const I18N = {
     crumbsEmpty: 'Arraste uma pasta para começar',
     emptyPlaceholder: 'Arraste uma ou mais pastas do Windows para cá<br>para navegar e buscar em todas as subpastas.',
     folderReadError: 'Não foi possível ler esta pasta.',
-    noAudioFound: 'Nenhum áudio encontrado.',
+    noAudioFound: 'Nenhum áudio ou pasta encontrado.',
     searchingAll: (q) => `Buscando "${q}" em todas as pastas`,
     searchingSub: (q, dir) => `Buscando "${q}" em ${dir} e subpastas`,
-    openSubfolderTitle: (p) => `Abrir subpasta: ${p}`,
+    openSubfolderTitle: (p) => `Abrir pasta: ${p}`,
     insertRowTitle: 'Inserir na agulha da Timeline',
     noAudioSelected: 'Nenhum áudio selecionado',
     playTitle: 'Play / Pause (Espaço)',
@@ -71,7 +71,7 @@ const I18N = {
     addFolderTitle: 'Select folder',
     dialogTitle: 'Select audio folder',
     removeFolderTitle: 'Remove folder',
-    searchPlaceholder: 'Search in subfolders...',
+    searchPlaceholder: 'Search audio or folders...',
     clearSearchTitle: 'Clear',
     scopeSubfolders: 'Subfolders',
     scopeAll: 'All',
@@ -82,10 +82,10 @@ const I18N = {
     crumbsEmpty: 'Drag a folder here to start',
     emptyPlaceholder: 'Drag one or more Windows folders here<br>to browse and search across all subfolders.',
     folderReadError: 'Could not read this folder.',
-    noAudioFound: 'No audio files found.',
+    noAudioFound: 'No audio or folders found.',
     searchingAll: (q) => `Searching "${q}" in all folders`,
     searchingSub: (q, dir) => `Searching "${q}" in ${dir} and subfolders`,
-    openSubfolderTitle: (p) => `Open subfolder: ${p}`,
+    openSubfolderTitle: (p) => `Open folder: ${p}`,
     insertRowTitle: 'Insert at Timeline playhead',
     noAudioSelected: 'No audio selected',
     playTitle: 'Play / Pause (Space)',
@@ -797,6 +797,15 @@ function searchInSubfolders(baseDir, query, results = [], limit = 250) {
       if (entry.name.startsWith('.')) continue;
       const fullPath = path.join(baseDir, entry.name);
       if (entry.isDirectory()) {
+        if (entry.name.toLowerCase().includes(query)) {
+          results.push({
+            name: entry.name,
+            fullPath,
+            dirPath: baseDir,
+            subName: path.basename(baseDir),
+            isDir: true
+          });
+        }
         searchInSubfolders(fullPath, query, results, limit);
       } else {
         const ext = path.extname(entry.name).toLowerCase();
@@ -842,8 +851,11 @@ function executeSearch() {
     searchInSubfolders(currentDir, q, matches, 250);
   }
 
-  visibleItems = matches;
-  selectedIndex = visibleItems.findIndex(i => i.fullPath === playingFilePath);
+  const foundDirs = matches.filter(m => m.isDir);
+  const foundFiles = matches.filter(m => !m.isDir);
+  visibleItems = [...foundDirs, ...foundFiles];
+
+  selectedIndex = visibleItems.findIndex(i => !i.isDir && i.fullPath === playingFilePath);
   renderItems(visibleItems, true);
 }
 
@@ -897,13 +909,29 @@ function renderItems(items, isSearchMode) {
     row.dataset.index = index;
 
     if (item.isDir) {
+      const parentBadge = isSearchMode && item.subName
+        ? `<span class="sub-badge" title="${t('openSubfolderTitle', item.fullPath)}">${item.subName}</span>`
+        : '';
+
       row.innerHTML = `
         <div class="row-left">
           <span class="row-ico">${ICONS.folder}</span>
           <span class="row-name">${item.name}</span>
+          ${parentBadge}
         </div>
       `;
-      row.onclick = () => openFolder(item.fullPath, true);
+      row.onclick = () => {
+        if (isSearchMode) {
+          const matchingRoot = rootFolders.find(r => item.fullPath.startsWith(r));
+          if (matchingRoot && matchingRoot !== activeRoot) {
+            activeRoot = matchingRoot;
+            renderRootTabs();
+          }
+          searchInput.value = '';
+          clearSearchBtn.classList.remove('visible');
+        }
+        openFolder(item.fullPath, true);
+      };
     } else {
       row.draggable = true;
 
